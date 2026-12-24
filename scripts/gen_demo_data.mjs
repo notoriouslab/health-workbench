@@ -312,7 +312,7 @@ await d.batchInsert("immunizations",
 // 彙總表回填：payload 的活動與帶狀序列讀 apple_daily（直插 raw 不走
 // adapter，必須照匯入的真實路徑補跑同一份聚合語句，否則示範頁趨勢全空）
 for (const { sql, params } of importAggregateStatements()) {
-  await d.execute(sql, Array(params).fill(docs.apple));
+  await d.execute(sql, Array(params).fill(0));
 }
 
 // ---------- 組 payload 並產出示範 HTML ----------

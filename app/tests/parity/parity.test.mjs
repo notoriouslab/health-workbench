@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { runParity, REPO } from "./harness.mjs";
@@ -55,6 +55,22 @@ test("parity：報告欄位含未跳脫原始控制字元的檔案，兩實作�
 test("parity：檢驗名稱三級短路 fixture（含全形與代碼後備）兩實作全等", async () => {
   const { dbDiffs, reportDiffs } = await runParity(
     [NHI_LABNORM], mkdtempSync(path.join(tmpdir(), "hwb-par-labnorm-")));
+  assert.deepEqual(dbDiffs, []);
+  assert.deepEqual(reportDiffs, []);
+});
+
+// 整份重匯只重算有新增資料的日期：第二份含舊紀錄、同日新增與新日期
+test("parity：Apple 整份重匯（同日新增＋新日期）兩實作全等", async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "hwb-par-reexport-"));
+  const rec = (type, src, ts, v) => `  <Record type="${type}" sourceName="${src}" unit="x"`
+    + ` startDate="${ts} +0800" endDate="${ts.replace(":00:00", ":20:00")} +0800" value="${v}"/>\n`;
+  const extra = rec("HKQuantityTypeIdentifierStepCount", "測試手機", "2024-01-01 15:00:00", "0.3")
+    + rec("HKQuantityTypeIdentifierStepCount", "測試手錶", "2024-01-01 16:00:00", "12.7")
+    + rec("HKQuantityTypeIdentifierHeartRate", "測試手錶", "2024-02-09 16:00:00", "71")
+    + rec("HKCategoryTypeIdentifierSleepAnalysis", "測試手錶", "2024-02-09 01:00:00", "InBed");
+  const second = path.join(dir, "second.xml");
+  writeFileSync(second, readFileSync(APPLE, "utf-8").replace("</HealthData>", `${extra}</HealthData>`));
+  const { dbDiffs, reportDiffs } = await runParity([APPLE, second], dir);
   assert.deepEqual(dbDiffs, []);
   assert.deepEqual(reportDiffs, []);
 });

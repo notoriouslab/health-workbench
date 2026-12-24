@@ -268,22 +268,22 @@ CREATE TABLE IF NOT EXISTS apple_workouts(
 # Apple 型別分配（F6 裁定）：逐筆保留 9＋只存彙總 20，聯集恰等於 adapter
 # 的 WANTED（tests/test_type_allocation.py 對帳）。與 JS 端
 # app/src/engine/aggregate.js 鏡像；聚合 SQL 逐字同步（aggregate parity
-# 測試以字串全等釘住）。imports＝匯入路徑三句（各帶 doc_id 參數
-# params 個）、backfill＝v5→v6 回填兩句（零參數）。
+# 測試以字串全等釘住）。imports＝匯入路徑（params 為參數個數，值是
+# 匯入前 apple_records 的最大 id，不是 doc_id）、backfill＝v5→v6 回填兩句（零參數）。
 PER_ROW_TYPES = ["體重", "BMI", "體脂率", "除脂體重", "身高", "收縮壓", "舒張壓", "安靜心率", "行走穩定度"]
 AGGREGATE_TYPES = ["心率", "血氧", "呼吸速率", "睡眠", "步數", "步行跑步距離", "騎車距離", "爬樓層數", "活動能量", "基礎能量", "步行速度", "步幅", "雙腳支撐比例", "步態不對稱比例", "耳機音量暴露", "飲水量", "攝取熱量", "攝取脂肪", "攝取碳水", "攝取蛋白質"]
 
 IMPORT_AGGREGATE_STATEMENTS = [
   {
-    "sql": "CREATE TEMP TABLE touched_keys AS SELECT DISTINCT profile_id, type_zh, substr(start_ts,1,10) AS day, COALESCE(source_name,'') AS source_name FROM apple_records WHERE doc_id = ?",
+    "sql": "CREATE TEMP TABLE touched_keys AS SELECT DISTINCT profile_id, type, type_zh, substr(start_ts,1,10) AS day, COALESCE(source_name,'') AS source_name FROM apple_records WHERE id > ?",
     "params": 1
   },
   {
-    "sql": "CREATE TEMP TABLE touched_agg AS\nSELECT profile_id, type_zh, substr(start_ts,1,10) AS day,\n  COALESCE(source_name,'') AS source_name, MAX(doc_id) AS doc_id,\n  COUNT(*) AS n, SUM(COALESCE(value_normalized, value_numeric)) AS sum_v, MIN(COALESCE(value_normalized, value_numeric)) AS min_v,\n  MAX(COALESCE(value_normalized, value_numeric)) AS max_v, AVG(COALESCE(value_normalized, value_numeric)) AS avg_v\nFROM apple_records\nWHERE type_zh IN ('心率','血氧','呼吸速率','睡眠','步數','步行跑步距離','騎車距離','爬樓層數','活動能量','基礎能量','步行速度','步幅','雙腳支撐比例','步態不對稱比例','耳機音量暴露','飲水量','攝取熱量','攝取脂肪','攝取碳水','攝取蛋白質') AND (profile_id, type_zh, substr(start_ts,1,10), COALESCE(source_name,'')) IN (SELECT profile_id, type_zh, day, source_name FROM touched_keys)\nGROUP BY profile_id, type_zh, substr(start_ts,1,10), COALESCE(source_name,'')",
+    "sql": "CREATE TEMP TABLE touched_agg AS\nSELECT profile_id, type_zh, substr(start_ts,1,10) AS day,\n  COALESCE(source_name,'') AS source_name, MAX(doc_id) AS doc_id,\n  COUNT(*) AS n, SUM(COALESCE(value_normalized, value_numeric)) AS sum_v, MIN(COALESCE(value_normalized, value_numeric)) AS min_v,\n  MAX(COALESCE(value_normalized, value_numeric)) AS max_v, AVG(COALESCE(value_normalized, value_numeric)) AS avg_v\nFROM (\n  SELECT r.* FROM (SELECT DISTINCT profile_id, type, day FROM touched_keys) k\n  CROSS JOIN apple_records r\n    ON r.profile_id = k.profile_id AND r.type = k.type\n   AND r.start_ts >= k.day AND r.start_ts < k.day || '~'\n   AND substr(r.start_ts,1,10) = k.day)\nWHERE type_zh IN ('心率','血氧','呼吸速率','睡眠','步數','步行跑步距離','騎車距離','爬樓層數','活動能量','基礎能量','步行速度','步幅','雙腳支撐比例','步態不對稱比例','耳機音量暴露','飲水量','攝取熱量','攝取脂肪','攝取碳水','攝取蛋白質') AND (profile_id, type_zh, substr(start_ts,1,10), COALESCE(source_name,'')) IN (SELECT profile_id, type_zh, day, source_name FROM touched_keys)\nGROUP BY profile_id, type_zh, substr(start_ts,1,10), COALESCE(source_name,'')",
     "params": 0
   },
   {
-    "sql": "CREATE TEMP TABLE sleep_mins AS\nSELECT profile_id, substr(start_ts,1,10) AS day,\n  COALESCE(source_name,'') AS source_name,\n  COALESCE(value_text,'') AS ident,\n  CAST(ROUND(SUM((julianday(end_ts) - julianday(start_ts)) * 1440))\n    AS INTEGER) AS mins\nFROM apple_records\nWHERE type_zh = '睡眠' AND (profile_id, type_zh, substr(start_ts,1,10), COALESCE(source_name,'')) IN (SELECT profile_id, type_zh, day, source_name FROM touched_keys)\nGROUP BY profile_id, substr(start_ts,1,10), COALESCE(source_name,''),\n  COALESCE(value_text,'')",
+    "sql": "CREATE TEMP TABLE sleep_mins AS\nSELECT profile_id, substr(start_ts,1,10) AS day,\n  COALESCE(source_name,'') AS source_name,\n  COALESCE(value_text,'') AS ident,\n  CAST(ROUND(SUM((julianday(end_ts) - julianday(start_ts)) * 1440))\n    AS INTEGER) AS mins\nFROM (\n  SELECT r.* FROM (SELECT DISTINCT profile_id, type, day FROM touched_keys WHERE type_zh = '睡眠') k\n  CROSS JOIN apple_records r\n    ON r.profile_id = k.profile_id AND r.type = k.type\n   AND r.start_ts >= k.day AND r.start_ts < k.day || '~'\n   AND substr(r.start_ts,1,10) = k.day)\nWHERE type_zh = '睡眠' AND (profile_id, type_zh, substr(start_ts,1,10), COALESCE(source_name,'')) IN (SELECT profile_id, type_zh, day, source_name FROM touched_keys)\nGROUP BY profile_id, substr(start_ts,1,10), COALESCE(source_name,''),\n  COALESCE(value_text,'')",
     "params": 0
   },
   {

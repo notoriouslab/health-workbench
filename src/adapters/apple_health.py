@@ -168,7 +168,8 @@ class AppleHealthAdapter:
             # 每日彙總（apple-health-import spec）：與 JS 端同一份 SQL
             from src.store.schema import IMPORT_AGGREGATE_STATEMENTS
             for stmt in IMPORT_AGGREGATE_STATEMENTS:
-                cur = store.con.execute(stmt["sql"], [doc_id] * stmt["params"])
+                cur = store.con.execute(
+                    stmt["sql"], [store.import_baseline["apple_records"]] * stmt["params"])
                 if stmt.get("role") == "shrink_flag":
                     store.shrunk_days = cur.rowcount
             store.finalize_import(doc_id)

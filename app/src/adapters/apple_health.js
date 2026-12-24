@@ -12,6 +12,8 @@ import { importAggregateStatements } from "../engine/aggregate.js";
 
 export const ADAPTER_VERSION = "1.0.0";
 
+// 型別與中文名 MUST 一對一：每日彙總以中文名為鍵、以型別走索引找 raw，兩個型別
+// 共用中文名會漏算（tests/engine/aggregate.test.mjs「型別分配」會擋下）。
 export const WANTED = {
   HKQuantityTypeIdentifierBodyMass: "體重",
   HKQuantityTypeIdentifierBodyMassIndex: "BMI",
@@ -206,7 +208,8 @@ async function finishImport(store, docId, parsed, sourceInfo, messages) {
   // 每日彙總（apple-health-import「匯入時每日彙總」）：交易終點、以本次
   // 觸及的鍵從全部 raw 列重算（增量日不縮小）。彙總失敗讓交易整筆回滾。
   for (const { sql, params, role } of importAggregateStatements()) {
-    const { changes } = await store.driver.execute(sql, Array(params).fill(docId));
+    const { changes } = await store.driver.execute(
+      sql, Array(params).fill(store.importBaseline.apple_records));
     if (role === "shrink_flag") store.shrunkDays = changes;
   }
   if (parsed.insertedRecords) {

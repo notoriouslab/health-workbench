@@ -181,7 +181,7 @@ test("正規化判準：聚合取 value_normalized 優先（COALESCE 與趨勢�
     + " VALUES (?, 1, 'HKQuantityTypeIdentifierHeartRate', '心率',"
     + " '2026-01-01 08:00:00', '2026-01-01 08:00:00', 999, 60)", [d.pid]);
   for (const { sql, params } of importAggregateStatements()) {
-    await d.execute(sql, Array(params).fill(1));
+    await d.execute(sql, Array(params).fill(0));
   }
   const [row] = await d.select("SELECT sum_v FROM apple_daily WHERE type_zh='心率'");
   assert.equal(row.sum_v, 60, "有 value_normalized 時 MUST 用它，不用原始值");

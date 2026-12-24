@@ -98,3 +98,46 @@ def test_step_dedup(imported):
           GROUP BY d, source_name)
         SELECT MAX(v) FROM daily WHERE d='2024-01-01'""").fetchone()
     assert row[0] == 7500  # 非 13500
+
+
+# ---- 每日彙總的門檻是匯入前最大 id，不是 doc_id（拿錯不會報錯，只會算錯） ----
+
+def _import_steps(tmp_path, db, name, rows):
+    f = tmp_path / name
+    f.write_text("<HealthData>" + "".join(
+        f'<Record type="HKQuantityTypeIdentifierStepCount" sourceName="手機"'
+        f' startDate="{ts} +0800" endDate="{ts} +0800" value="{v}"/>'
+        for ts, v in rows) + "</HealthData>", encoding="utf-8")
+    assert AppleHealthAdapter().import_file(f, db_path=db, assume_profile=True) == 0
+
+
+def _daily(db):
+    s = Store(db)
+    rows = [tuple(r) for r in s.con.execute(
+        "SELECT day, n, quality_flags FROM apple_daily ORDER BY day")]
+    s.close()
+    return rows
+
+
+def test_daily_when_doc_id_exceeds_record_ids(tmp_path):
+    db = tmp_path / "a.sqlite"
+    s = Store(db)
+    pid, _ = s.get_or_create_profile("本人")
+    s.con.execute("INSERT INTO source_documents(id, profile_id, filename, sha256, adapter,"
+                  " adapter_version) VALUES (1000, ?, 'x', 'x', 'nhi_json', 't')", (pid,))
+    s.commit()
+    s.close()
+    _import_steps(tmp_path, db, "1.xml", [("2026-01-01 01:00:00", 4)])
+    assert _daily(db) == [("2026-01-01", 1, "")]
+
+
+def test_daily_untouched_day_not_recomputed(tmp_path):
+    db = tmp_path / "a.sqlite"
+    _import_steps(tmp_path, db, "1.xml",
+                  [(f"2026-01-01 0{h}:00:00", h) for h in range(1, 6)])
+    s = Store(db)
+    s.con.execute("DELETE FROM apple_records WHERE start_ts='2026-01-01 01:00:00'")
+    s.commit()
+    s.close()
+    _import_steps(tmp_path, db, "2.xml", [("2026-01-02 01:00:00", 9)])
+    assert _daily(db) == [("2026-01-01", 5, ""), ("2026-01-02", 1, "")]

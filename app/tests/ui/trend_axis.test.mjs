@@ -83,7 +83,7 @@ async function shapePayload({ nullLabDate = false, staleAll = false,
   // 直插 raw 不走 adapter，彙總表要照匯入的真實路徑補跑同一份聚合語句
   // （payload 的活動序列讀 apple_daily，change apple-daily-aggregates）
   for (const { sql, params } of importAggregateStatements()) {
-    await d.execute(sql, Array(params).fill(doc.apple));
+    await d.execute(sql, Array(params).fill(0));
   }
   // 檢驗：3 筆（可選一筆 null 日期）
   const labDates0 = staleAll
