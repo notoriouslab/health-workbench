@@ -98,11 +98,14 @@ code:
 
 Apple 匯入 MUST 於同一交易終點，以 SQL（INSERT…SELECT…GROUP BY
 ＋UPSERT）更新 apple_daily：**以本次匯入觸及的鍵（該檔的每日 × 型別 ×
-來源組合）從全部 raw 列重算**該鍵統計，MUST NOT 只聚合本次 doc 的列
+來源組合，以本次實際新增的列認定）從全部 raw 列重算**該鍵統計，MUST NOT 只聚合本次 doc 的列
 （增量日會把既有統計縮小或使其過期）；聚合輸入 MUST 取正規化值優先（COALESCE(value_normalized,
 value_numeric)），與趨勢查詢同一判準。JS 與 Python 兩端 MUST 使用
 逐字相同的聚合 SQL（既有條文「新增彙總 MUST 以 SQL 計算而非兩語言
 各自實作」的延伸），差分對帳的逐表 dump 自動涵蓋 apple_daily。
+
+重算時 MUST 只讀取有新增資料的「成員 × 型別 × 日期」的 raw 列，MUST NOT
+掃描整張 apple_records；沒有新增資料的鍵 MUST NOT 被改寫或標記縮水。
 
 睡眠型別 MUST 按原始 value_text 識別字分組聚合每日分鐘數
 （四捨五入至整數分鐘）寫入 extra_json，MUST NOT 寫死階段清單
@@ -121,15 +124,26 @@ value_numeric)），與趨勢查詢同一判準。JS 與 Python 兩端 MUST 使�
 
 #### Scenario: 增量日重算
 - **WHEN** 先匯入含某日部分紀錄的檔案，再匯入對同日新增紀錄的檔案
-- **THEN** 該日該鍵的統計等於兩檔合計的 raw 列重算值（不縮小、不過期）
+- **THEN** 該日該鍵的統計等於兩檔合計的 raw 列重算值（不縮小、不過期；加總與
+  平均容許 1e-12 的相對誤差）
 
 #### Scenario: 兩端聚合一致
 - **WHEN** 同一檔分別經 JS 與 Python 匯入兩個空庫
 - **THEN** 兩庫的 apple_daily 逐表 dump 全等
 
+#### Scenario: 整份重匯只重算有新增資料的日期
+- **WHEN** 庫內已有大量 Apple 紀錄，再匯入一份只多出數日新紀錄的完整匯出檔
+- **THEN** 彙總語句的查詢計畫不含 apple_records 全表掃描，結果與全表重算相同
+  （加總與平均容許 1e-12 的相對誤差，其餘欄位全等）
+
+#### Scenario: 同日其他來源不受影響
+- **WHEN** 某日的 raw 已清理，之後只有其中一個來源在該日新增紀錄
+- **THEN** 該日其他來源的彙總數值與旗標不變
+
 <!-- @trace
-source: apple-daily-aggregates
-updated: 2026-08-19
+source: apple-incremental-aggregate
+updated: 2026-12-24
 code:
   - docs/verification/apple_daily_aggregates.md
+  - docs/verification/apple_incremental_aggregate.md
 -->
