@@ -22,13 +22,25 @@ export function buildReport({ source, sections, dateRanges, qualityFlags,
   return report;
 }
 
+// 匯入後的增量報告：旗標、未對照檢驗名、日期範圍都只看本次新增的列。
+// 不分範圍地統計會混入其他成員，也會在每次匯入時掃描整張 apple_records
+// （issue #9）。
 export async function buildIncremental(store, { sourceInfo, sections }) {
+  const baseline = store.importBaseline;
+  // 不退回全庫統計：那會讓全表掃描無聲復發
+  if (!baseline) throw new Error("增量報告缺少匯入前的基準值（captureBaseline 未執行）");
+  const qualityFlags = await store.qualityFlagCounts(baseline);
+  // 標在既有列上的旗標不在新增列範圍內，以寫入當下的計數補上
+  for (const [flag, n] of [["fingerprint_collision", store.collidedOldRows.size],
+    ["partial_reimport_skipped", store.shrunkDays]]) {
+    if (n) qualityFlags[flag] = (qualityFlags[flag] || 0) + n;
+  }
   return buildReport({
     source: sourceInfo,
     sections,
-    dateRanges: await dateRanges(store),
-    qualityFlags: await store.qualityFlagCounts(),
-    unmappedLabNames: await unmappedLabs(store),
+    dateRanges: await dateRanges(store, baseline),
+    qualityFlags,
+    unmappedLabNames: await unmappedLabs(store, baseline),
     supersededCandidates: await supersededCount(store),
     staleKnowledge: [],
     dedup: { skipped_dup: store.stats.skipped_dup, collisions: store.stats.collisions },
@@ -50,23 +62,26 @@ const DATE_RANGE_COLUMNS = [
   ["cpap_oximetry", "session_date"],
 ];
 
-async function dateRanges(store) {
+export async function dateRanges(store, baseline = null) {
   const out = {};
   for (const [table, col] of DATE_RANGE_COLUMNS) {
     const [row] = await store.driver.select(
       `SELECT MIN(${col}) lo, MAX(${col}) hi FROM ${table}`
-      + ` WHERE quality_flags NOT LIKE '%epoch_placeholder_date%'`
-      + ` AND quality_flags NOT LIKE '%out_of_range%'`);
+      + " WHERE " + (baseline ? "id > ? AND " : "")
+      + "quality_flags NOT LIKE '%epoch_placeholder_date%'"
+      + " AND quality_flags NOT LIKE '%out_of_range%'",
+      baseline ? [baseline[table]] : []);
     out[table] = [row.lo, row.hi];
   }
   return out;
 }
 
-async function unmappedLabs(store) {
+async function unmappedLabs(store, baseline = null) {
   const rows = await store.driver.select(
     "SELECT DISTINCT test_name_raw FROM lab_results"
-    + " WHERE test_name_normalized IS NULL AND test_name_raw IS NOT NULL"
-    + " ORDER BY test_name_raw");
+    + " WHERE " + (baseline ? "id > ? AND " : "")
+    + "test_name_normalized IS NULL AND test_name_raw IS NOT NULL"
+    + " ORDER BY test_name_raw", baseline ? [baseline.lab_results] : []);
   return rows.map(r => r.test_name_raw);
 }
 

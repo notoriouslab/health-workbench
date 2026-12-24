@@ -21,6 +21,22 @@ class Store:
         self._init_schema()
         # 匯入統計（品質報告增量來源）
         self.stats = {"inserted": {}, "skipped_dup": {}, "collisions": 0}
+        # 增量報告的統計範圍（與 app/src/engine/store.js 同義）。MUST NOT 放進
+        # stats：它會整包序列化進 import_stats。
+        self.import_baseline = None      # {表名: 匯入前最大 id}
+        self.collided_old_rows = set()   # 本次碰撞到的既有列（"表名:id"）
+        self.shrunk_days = 0             # 本次標記縮水的 apple_daily 列數
+
+    def capture_baseline(self):
+        """記下匯入前各表的最大 id：之後 id 比它大的列就是本次新增。
+
+        MUST 在第一筆資料寫入前呼叫；重複呼叫不改變已記下的值。
+        """
+        if self.import_baseline is not None:
+            return
+        self.import_baseline = dict(self.con.execute("SELECT " + ", ".join(
+            f"(SELECT COALESCE(MAX(id),0) FROM {t}) AS {t}"
+            for t in QUALITY_FLAG_TABLES)).fetchone())
 
     def _init_schema(self):
         cur = self.con.cursor()
@@ -92,6 +108,7 @@ class Store:
                           (sha256,)).fetchone()
         if row:
             return row["id"], row["imported_at"]
+        self.capture_baseline()
         cur.execute(
             "INSERT INTO source_documents(profile_id,filename,sha256,adapter,"
             "adapter_version,imported_at)"
@@ -126,6 +143,10 @@ class Store:
         if existing:
             if existing["canonical"] != canon:
                 self.stats["collisions"] += 1
+                # 本次新增的列由 id 範圍統計到，這裡只記既有列，避免重複計
+                if (self.import_baseline is not None
+                        and existing["id"] <= self.import_baseline[table]):
+                    self.collided_old_rows.add(f"{table}:{existing['id']}")
                 flags = cur.execute(f"SELECT quality_flags FROM {table} WHERE id=?",
                                     (existing["id"],)).fetchone()[0]
                 if "fingerprint_collision" not in flags.split(","):
@@ -207,11 +228,14 @@ class Store:
     def schema_version(self):
         return self.con.execute("SELECT MAX(version) FROM schema_version").fetchone()[0]
 
-    def quality_flag_counts(self):
+    def quality_flag_counts(self, baseline=None):
+        """baseline 為 None 時統計全庫；有值時只看 id 大於基準值的列（走主鍵）。"""
         out = {}
         for t in QUALITY_FLAG_TABLES:
             rows = self.con.execute(
-                f"SELECT quality_flags FROM {t} WHERE quality_flags != ''").fetchall()
+                f"SELECT quality_flags FROM {t} WHERE "
+                + ("id > ? AND " if baseline else "") + "quality_flags != ''",
+                (baseline[t],) if baseline else ()).fetchall()
             for r in rows:
                 for f in filter(None, r["quality_flags"].split(",")):
                     out[f] = out.get(f, 0) + 1

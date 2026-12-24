@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createRegistry } from "../../src/adapters/registry.js";
 import { registry } from "../../src/adapters/index.js";
-import { sourceChipText, batchSummary } from "../../src/ui/import_flow.js";
+import { qualitySummaryHtml, sourceChipText, batchSummary } from "../../src/ui/import_flow.js";
 import { collectDirEntries, resolveAppleDir } from "../../src/engine/tauri_source.js";
 
 const singleAdapter = {
@@ -198,4 +198,13 @@ test("Apple 資料夾挑檔：下潛一層時跳過點目錄", async () => {
   assert.equal(await resolveAppleDir(fs, "/outer"),
     "/outer/zz_匯出/輸出.xml",
     "點目錄不下潛，否則會挑到 Spotlight 索引裡的 XML");
+});
+
+test("報告卡品質摘要：標明本次新增，檢驗名跳脫，無未對照時不列", () => {
+  assert.equal(
+    qualitySummaryHtml({ quality_flags: { unmapped: 2 }, unmapped_lab_names: ["A<b>", "C"] }),
+    "<p>本次新增資料的品質旗標：unmapped×2</p>"
+    + "<p>本次新增資料中未對照的檢驗名 2 項：A&lt;b&gt;、C</p>");
+  assert.equal(qualitySummaryHtml({ quality_flags: {}, unmapped_lab_names: [] }),
+    "<p>本次新增資料的品質旗標：無</p>");
 });

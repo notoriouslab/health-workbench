@@ -118,7 +118,8 @@ WHERE rowid IN (
 
 // 匯入路徑：建三個 TEMP 表 → 三句聚合 → 清 TEMP 表。params 為各句的
 // doc_id 參數個數（呼叫端同一交易內逐句 execute，參數為
-// Array(params).fill(docId)）
+// Array(params).fill(docId)）。role 標出縮水旗標那一句，呼叫端取其影響列數
+// 供增量報告計數（標在既有列上，新增列的統計看不到）。
 export function importAggregateStatements() {
   return [
     { sql: CREATE_TOUCHED_KEYS, params: 1 },
@@ -126,7 +127,7 @@ export function importAggregateStatements() {
     { sql: sleepMinsSql(` AND ${TOUCHED_KEYS}`), params: 0 },
     { sql: statsSql(), params: 0 },
     { sql: sleepSql(` AND ${TOUCHED_DAILY_KEYS}`), params: 0 },
-    { sql: shrinkFlagSql(), params: 0 },
+    { sql: shrinkFlagSql(), params: 0, role: "shrink_flag" },
     { sql: "DROP TABLE touched_keys", params: 0 },
     { sql: "DROP TABLE touched_agg", params: 0 },
     { sql: "DROP TABLE sleep_mins", params: 0 },

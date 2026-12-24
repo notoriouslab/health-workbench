@@ -49,6 +49,17 @@ export function sourceChipText(pending) {
   return `${pending.source.name}｜${mb(pending.source.size)}`;
 }
 
+// 報告卡的品質摘要（純函式）。增量報告只統計本次新增的列，文案 MUST 標明
+// 範圍，否則重複匯入時數字變少會像是資料出錯。
+export function qualitySummaryHtml(report) {
+  const flags = Object.entries(report.quality_flags ?? {})
+    .map(([k, v]) => `${escapeHtml(k)}×${v}`).join("、") || "無";
+  const unmapped = report.unmapped_lab_names ?? [];
+  return `<p>本次新增資料的品質旗標：${flags}</p>`
+    + (unmapped.length ? `<p>本次新增資料中未對照的檢驗名 ${unmapped.length} 項：`
+      + `${unmapped.map(escapeHtml).join("、")}</p>` : "");
+}
+
 // 批次匯入的檔案摘要（純函式）。files 為 [{ file, status, rows }]
 export function batchSummary(files) {
   const by = (s) => files.filter(f => f.status === s).length;
@@ -348,9 +359,6 @@ export function createImportFlow({ getDriver, labEntries, onImported,
     const dedup = r.dedup?.skipped_dup ?? {};
     const dedupText = Object.entries(dedup)
       .map(([t, n]) => `${escapeHtml(t)} 跳過 ${n}`).join("、") || "無";
-    const flags = Object.entries(r.quality_flags ?? {})
-      .map(([k, v]) => `${escapeHtml(k)}×${v}`).join("、") || "無";
-    const unmapped = (r.unmapped_lab_names ?? []);
     const perr = r.source.parse_errors ?? [];
     const files = r.source.files;
     const heading = files
@@ -362,8 +370,7 @@ export function createImportFlow({ getDriver, labEntries, onImported,
       <table><thead><tr><th>節區</th><th>狀態</th><th>筆數</th></tr></thead>
         <tbody>${secRows}</tbody></table>
       <p>重複（冪等跳過）：${dedupText}</p>
-      <p>品質旗標：${flags}</p>
-      ${unmapped.length ? `<p>未對照檢驗名 ${unmapped.length} 項：${unmapped.map(escapeHtml).join("、")}</p>` : ""}
+      ${qualitySummaryHtml(r)}
       ${perr.length ? `<details class="warn"><summary>部分紀錄解析失敗（已續行，該筆未入庫）：${perr.length} 筆</summary>
         <ul>${perr.map(e => `<li>${escapeHtml(e)}</li>`).join("")}</ul></details>` : ""}
       ${files ? fileDetails(files) : ""}`;

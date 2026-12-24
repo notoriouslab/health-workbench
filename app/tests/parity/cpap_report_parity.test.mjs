@@ -18,6 +18,8 @@ import { NodeDriver } from "../../src/store/node_driver.js";
 import { initSchema } from "../../src/store/schema.js";
 import { createProfile } from "../../src/engine/profiles.js";
 import { EngineStore } from "../../src/engine/store.js";
+import { dateRanges } from "../../src/engine/quality_report.js";
+
 import { resmedEdfAdapter } from "../../src/adapters/resmed_edf.js";
 import { REPO } from "./harness.mjs";
 import { makeEdf, annotationRecord, STR_SIGNALS, SAD_SIGNALS, EVE_SIGNALS }
@@ -82,13 +84,7 @@ test("CPAP 報告層同構：JS 與 Python 對同一個庫產生相同的品質�
 
     const store = new EngineStore(d);
     const jsFlags = await store.qualityFlagCounts();
-    const [jsRanges] = [await (async () => {
-      // dateRanges 未 export，改以同一份對照表在此重算，語意與 quality_report.js
-      // 的 DATE_RANGE_COLUMNS 相同；真正的守衛是下面與 Python 的比對
-      const { buildIncremental } = await import("../../src/engine/quality_report.js");
-      const r = await buildIncremental(store, { sourceInfo: {}, sections: {} });
-      return r.date_ranges;
-    })()];
+    const jsRanges = await dateRanges(store);
     await d.close();
 
     const script = [

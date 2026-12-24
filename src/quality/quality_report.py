@@ -27,13 +27,27 @@ def build_report(*, source, sections, date_ranges, quality_flags,
 
 
 def build_incremental(store, *, source_info, sections):
-    """匯入後的增量報告：以 store.stats 與本次節區統計組裝。"""
+    """匯入後的增量報告：以 store.stats 與本次節區統計組裝。
+
+    旗標、未對照檢驗名、日期範圍都只看本次新增的列，語意與
+    app/src/engine/quality_report.js 的 buildIncremental 一致。
+    """
+    baseline = store.import_baseline
+    # 不退回全庫統計：那會讓全表掃描無聲復發
+    if baseline is None:
+        raise RuntimeError("增量報告缺少匯入前的基準值（capture_baseline 未執行）")
+    quality_flags = store.quality_flag_counts(baseline)
+    # 標在既有列上的旗標不在新增列範圍內，以寫入當下的計數補上
+    for flag, n in (("fingerprint_collision", len(store.collided_old_rows)),
+                    ("partial_reimport_skipped", store.shrunk_days)):
+        if n:
+            quality_flags[flag] = quality_flags.get(flag, 0) + n
     return build_report(
         source=source_info,
         sections=sections,
-        date_ranges=_date_ranges(store),
-        quality_flags=store.quality_flag_counts(),
-        unmapped_lab_names=_unmapped_labs(store),
+        date_ranges=_date_ranges(store, baseline),
+        quality_flags=quality_flags,
+        unmapped_lab_names=_unmapped_labs(store, baseline),
         superseded_candidates=_superseded_count(store),
         stale_knowledge=[],
         dedup={"skipped_dup": store.stats["skipped_dup"],
@@ -73,13 +87,15 @@ DATE_RANGE_COLUMNS = [
 ]
 
 
-def _date_ranges(store):
+def _date_ranges(store, baseline=None):
     out = {}
     for table, col in DATE_RANGE_COLUMNS:
         lo, hi = store.con.execute(
             f"SELECT MIN({col}), MAX({col}) FROM {table}"
-            f" WHERE quality_flags NOT LIKE '%epoch_placeholder_date%'"
-            f" AND quality_flags NOT LIKE '%out_of_range%'").fetchone()
+            " WHERE " + ("id > ? AND " if baseline else "")
+            + "quality_flags NOT LIKE '%epoch_placeholder_date%'"
+            " AND quality_flags NOT LIKE '%out_of_range%'",
+            (baseline[table],) if baseline else ()).fetchone()
         out[table] = [lo, hi]
     return out
 
@@ -97,11 +113,13 @@ def _section_counts(store):
     return out
 
 
-def _unmapped_labs(store):
+def _unmapped_labs(store, baseline=None):
     rows = store.con.execute(
         "SELECT DISTINCT test_name_raw FROM lab_results"
-        " WHERE test_name_normalized IS NULL AND test_name_raw IS NOT NULL"
-        " ORDER BY test_name_raw").fetchall()
+        " WHERE " + ("id > ? AND " if baseline else "")
+        + "test_name_normalized IS NULL AND test_name_raw IS NOT NULL"
+        " ORDER BY test_name_raw",
+        (baseline["lab_results"],) if baseline else ()).fetchall()
     return [r[0] for r in rows]
 
 
@@ -123,7 +141,8 @@ def render_text(report):
     """人讀摘要（繁中）。"""
     lines = ["── 品質報告 ──"]
     src = report["source"]
-    if "documents" in src:
+    full = "documents" in src   # 全庫報告；否則為只統計本次新增的增量報告
+    if full:
         lines.append(f"來源檔：{len(src['documents'])} 份")
     else:
         lines.append(f"來源檔：{src.get('filename', '?')}（{src.get('adapter', '?')}）")
@@ -131,7 +150,7 @@ def render_text(report):
         lines.append(f"  {sec}: {info['records'] if isinstance(info, dict) else info} 筆")
     for t, (lo, hi) in report["date_ranges"].items():
         if lo:
-            lines.append(f"  {t} 期間：{lo} ～ {hi}")
+            lines.append(f"  {'' if full else '本次新增 '}{t} 期間：{lo} ～ {hi}")
     perr = src.get("parse_errors") if isinstance(src, dict) else None
     if perr:
         n = perr if isinstance(perr, int) else len(perr)
@@ -139,10 +158,11 @@ def render_text(report):
         if isinstance(perr, list):
             lines.extend(f"  ! {e}" for e in perr[:5])
     if report["quality_flags"]:
-        lines.append("品質旗標：" + "、".join(
+        lines.append(("" if full else "本次新增的") + "品質旗標：" + "、".join(
             f"{k}×{v}" for k, v in sorted(report["quality_flags"].items())))
     if report["unmapped_lab_names"]:
-        lines.append(f"未對照檢驗名：{len(report['unmapped_lab_names'])} 項")
+        lines.append(("" if full else "本次新增的")
+                     + f"未對照檢驗名：{len(report['unmapped_lab_names'])} 項")
     if report["superseded_candidates"]:
         lines.append(f"疑似改版對照組：{report['superseded_candidates']} 組")
     if report["stale_knowledge"]:

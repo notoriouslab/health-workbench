@@ -205,8 +205,9 @@ async function parseAndInsert(driver, stream, { pid, docId, progress, totalBytes
 async function finishImport(store, docId, parsed, sourceInfo, messages) {
   // 每日彙總（apple-health-import「匯入時每日彙總」）：交易終點、以本次
   // 觸及的鍵從全部 raw 列重算（增量日不縮小）。彙總失敗讓交易整筆回滾。
-  for (const { sql, params } of importAggregateStatements()) {
-    await store.driver.execute(sql, Array(params).fill(docId));
+  for (const { sql, params, role } of importAggregateStatements()) {
+    const { changes } = await store.driver.execute(sql, Array(params).fill(docId));
+    if (role === "shrink_flag") store.shrunkDays = changes;
   }
   if (parsed.insertedRecords) {
     store.stats.inserted.apple_records = parsed.insertedRecords;

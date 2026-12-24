@@ -296,7 +296,8 @@ IMPORT_AGGREGATE_STATEMENTS = [
   },
   {
     "sql": "UPDATE apple_daily\nSET quality_flags = CASE\n  WHEN quality_flags = '' THEN 'partial_reimport_skipped'\n  WHEN instr(quality_flags, 'partial_reimport_skipped') > 0 THEN quality_flags\n  ELSE quality_flags || ',partial_reimport_skipped' END\nWHERE rowid IN (\n  SELECT a.rowid FROM apple_daily a JOIN touched_agg g\n    ON a.profile_id = g.profile_id AND a.type_zh = g.type_zh\n   AND a.day = g.day AND a.source_name = g.source_name\n  WHERE a.n > g.n)",
-    "params": 0
+    "params": 0,
+    "role": "shrink_flag"
   },
   {
     "sql": "DROP TABLE touched_keys",

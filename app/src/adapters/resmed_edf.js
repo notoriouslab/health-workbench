@@ -307,6 +307,8 @@ export const resmedEdfAdapter = {
 
     return driver.transaction(async (d) => {
       const store = new EngineStore(d);
+      // 整批檔案都被略過時不會登記來源，但仍要產生報告
+      await store.captureBaseline();
       // 整批共用一個時間戳：檢視層以「同 adapter ＋同 imported_at」判定批次，
       // 逐列各自取 datetime('now') 會在跨秒時把同一批切成數批（D2）。
       const [{ ts: batchImportedAt }] = await d.select(
