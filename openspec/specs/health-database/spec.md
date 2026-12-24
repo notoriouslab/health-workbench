@@ -73,18 +73,36 @@ quality_flags SHALL 為每筆資料的可累加欄位，聚合查詢與趨勢 MU
 排除帶排除性旗標（epoch_placeholder_date、out_of_range）的資料，
 品質報告 SHALL 按旗標統計筆數。
 
+全庫品質報告（hwb quality）SHALL 統計全庫。匯入後的增量報告 SHALL 只統計
+本次匯入新增的列，未對照檢驗名清單與日期範圍亦同；本次匯入標記於既有列的
+fingerprint_collision 與 partial_reimport_skipped MUST 依受影響列數計入，
+且同一列 MUST NOT 重複計算。增量報告 MUST NOT 為統計而掃描與本次匯入
+無關的 apple_records 全表。
+
 #### Scenario: 品質報告
 - **WHEN** 執行 hwb quality
 - **THEN** 輸出各旗標筆數、unmapped 檢驗名清單、superseded 對照組數
 
+#### Scenario: 增量報告不混入其他成員
+- **WHEN** 庫內已有成員乙帶旗標的 Apple 紀錄與未對照檢驗，再替成員甲匯入健保檔
+- **THEN** 報告的旗標筆數與未對照檢驗名只含甲本次新增的資料
+
+#### Scenario: 健保匯入不讀 Apple 全表
+- **WHEN** 庫內有大量 apple_records，匯入一份健保檔
+- **THEN** 匯入過程對 apple_records 只查詢最大 id 與新增列，不掃描全表
+
+#### Scenario: 標記於既有列的旗標仍計入
+- **WHEN** 本次匯入與既有列發生指紋碰撞，或使 apple_daily 既有列被標記縮水
+- **THEN** 增量報告按受影響列數列出該旗標
 
 <!-- @trace
-source: mvp-core-dashboard
-updated: 2026-08-09
+source: import-report-scope
+updated: 2026-12-24
 code:
   - bin/hwb
   - docs/verification/karen_reality.md
   - README.md
+  - docs/verification/import_report_scope.md
 -->
 
 ---

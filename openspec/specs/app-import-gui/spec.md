@@ -70,7 +70,8 @@ code:
 
 匯入中 MUST 顯示進度（進度文字與百分比規則見下）；完成後 MUST 顯示增量
 結果報告卡：各節區筆數、新增/重複（冪等跳過）統計、品質旗標摘要、
-未對照項提示，結構沿用既有增量品質報告。
+未對照項提示，結構沿用既有增量品質報告。品質旗標與未對照項的文案 MUST
+標明統計範圍為本次新增的資料。
 
 百分比 MUST 僅於 totalBytes > 0 時顯示，否則只顯示已處理筆數（寧可
 不顯示也不顯示假的百分比）。zip 匯入的容器快篩期間 MUST 顯示「正在檢查
@@ -110,13 +111,18 @@ code:
 - **WHEN** 匯入 zip 來源
 - **THEN** 顯示的百分比隨解壓進度前進，到達 100% 時流程即結束
 
+#### Scenario: 統計範圍標示
+- **WHEN** 匯入完成並顯示報告卡
+- **THEN** 品質旗標與未對照檢驗名的文字標明為「本次新增資料」
+
 <!-- @trace
-source: import-progress-and-single-pass
-updated: 2026-08-19
+source: import-report-scope
+updated: 2026-12-24
 code:
   - docs/verification/app_qa_closeout.md
   - docs/verification/cpap_gui_batch.md
   - docs/verification/import_single_pass.md
+  - docs/verification/import_report_scope.md
 -->
 
 ---
